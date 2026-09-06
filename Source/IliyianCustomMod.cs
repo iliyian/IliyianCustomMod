@@ -60,7 +60,16 @@ namespace IliyianCustomMod
                 AccessTools.Method(typeof(Pawn_MechanitorTracker), "CanCommandTo"),
                 postfix: new HarmonyMethod(typeof(MechControlRangePatches), nameof(MechControlRangePatches.CanCommandTo_Postfix)));
 
-            Log.Message("[IliyianCustomMod] loaded: drill overlay, turrets vs predators, headgear modes, editable bandwidth, unlimited mech control range.");
+            // Feature 6: FacialAnimation snapshot crash fix (only patches when FA is loaded).
+            if (AccessTools.TypeByName("FacialAnimation.IFacialAnimationController") != null)
+            {
+                harmony.Patch(
+                    AccessTools.Method(typeof(CompStatue), "CreateSnapshotOfPawn_HookForMods"),
+                    prefix: new HarmonyMethod(typeof(FacialAnimationSnapshotPatches), nameof(FacialAnimationSnapshotPatches.CreateSnapshotOfPawn_HookForMods_Prefix)));
+            }
+
+            Log.Message("[IliyianCustomMod] loaded: drill overlay, turrets vs predators, headgear modes, editable bandwidth, unlimited mech control range" +
+                (AccessTools.TypeByName("FacialAnimation.IFacialAnimationController") != null ? ", FacialAnimation snapshot fix" : "") + ".");
         }
     }
 
@@ -367,6 +376,56 @@ namespace IliyianCustomMod
         {
             if (IliyianCustomModMod.Settings?.UnlimitedMechControlRange == true)
                 __result = true;
+        }
+    }
+
+    // =====================================================================
+    // Feature 6: FacialAnimation statue-snapshot crash fix
+    // =====================================================================
+    // FacialAnimation patches CompStatue.CreateSnapshotOfPawn_HookForMods and
+    // stores every IFacialAnimationController comp in a Dictionary via
+    // Dictionary.Add, keyed by the comp's type full name. Pawns that carry the
+    // same controller comp twice (e.g. Ratkin leaders get a second
+    // HeadControllerComp from fxz.Ratkin.FacialAnimation) make the second Add
+    // throw, which aborts trader-stock generation with
+    // "An item with the same key has already been added".
+    // We run before FA's prefix: with unique controllers we do nothing; when a
+    // duplicate exists we replicate FA's write using indexer overwrite (first
+    // comp wins, matching how FA's restore hook reads the data back as
+    // ExposableString) and skip FA's original prefix.
+    public static class FacialAnimationSnapshotPatches
+    {
+        private static readonly Type FaControllerType = AccessTools.TypeByName("FacialAnimation.IFacialAnimationController");
+        private static readonly PropertyInfo FaceTypeDefNameProp = FaControllerType?.GetProperty("FaceTypeDefName");
+        private static readonly ConstructorInfo ExposableStringCtor =
+            AccessTools.TypeByName("FacialAnimation.HarmonyPatches+ExposableString")?.GetConstructor(new[] { typeof(string) });
+
+        public static bool CreateSnapshotOfPawn_HookForMods_Prefix(Pawn p, Dictionary<string, object> dictToStoreDataIn)
+        {
+            if (p?.AllComps == null || dictToStoreDataIn == null || FaceTypeDefNameProp == null || ExposableStringCtor == null)
+                return true;
+
+            HashSet<string> seen = null;
+            foreach (ThingComp comp in p.AllComps)
+            {
+                if (comp == null || !FaControllerType.IsInstanceOfType(comp))
+                    continue;
+                seen ??= new HashSet<string>();
+                if (!seen.Add(comp.GetType().FullName))
+                {
+                    // duplicate controller comps: rewrite the same data FA's
+                    // prefix would have written, minus the crashing Add
+                    foreach (ThingComp c in p.AllComps)
+                    {
+                        if (c == null || !FaControllerType.IsInstanceOfType(c))
+                            continue;
+                        if (FaceTypeDefNameProp.GetValue(c) is string faceDef && !string.IsNullOrWhiteSpace(faceDef))
+                            dictToStoreDataIn[c.GetType().FullName] = ExposableStringCtor.Invoke(new object[] { faceDef });
+                    }
+                    return false;
+                }
+            }
+            return true;
         }
     }
 

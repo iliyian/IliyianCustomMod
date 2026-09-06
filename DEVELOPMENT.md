@@ -109,6 +109,22 @@ public bool CanCommandTo(LocalTargetInfo target)
 
 **补丁点**：`Pawn_MechanitorTracker.CanCommandTo` postfix，设置开启时强制 `__result = true`。单点 patch，所有指令门禁同时失效。
 
+### 6. FacialAnimation 雕像快照崩溃修复
+
+**症状**：商队抵达据点时报 `Exception while generating thing set: ArgumentException: An item with the same key has already been added. Key: FacialAnimation.HeadControllerComp`，该据点商人库存生成中断（货单缺货）。
+
+**原版机制**（`RimWorld/CompStatue.cs`）：
+- 商人库存含"派系领袖雕像"（`ThingSetMaker_TraderStock` → `CompStatue.InitializeAsFactionLeaderStatue`），生成时对领袖小人拍快照 `CreateSnapshotOfPawn`，末尾清空并调钩子方法 `CreateSnapshotOfPawn_HookForMods(p, dict)` 供 mod 存自定义数据，读回在 `InitFakePawn_HookForMods`。
+
+**根因**（反编译 `FacialAnimation.dll` 1.6，HarmonyPatches.PrefixCreateSnapshotOfPawn_HookForMods）：
+- FA 给 `CompStatue.CreateSnapshotOfPawn_HookForMods` 挂 prefix，遍历小人所有 `IFacialAnimationController` comp，以 `comp.GetType().FullName` 为键 `dict.Add(...)`。
+- 鼠娘（Ratkin）同时装 `fxz.Ratkin.FacialAnimation` 补丁时，种族 def + 补丁各加了一个 `HeadControllerComp` → 同类型 comp 出现两次 → 第二次 `Add` 抛重复键异常，整个 `ThingSetMaker_TraderStock.Generate` 中断。
+- **值的类型有讲究**：存的是 `FacialAnimation.HarmonyPatches+ExposableString` 对象（`IExposable`，含 `Value` 字段，有 `string` 隐式转换），恢复侧用 `value is ExposableString` 判定——直接存 `string` 会导致脸部数据静默丢失。
+
+**补丁点**：`CompStatue.CreateSnapshotOfPawn_HookForMods` prefix（FA 未加载时整段跳过，无硬依赖）：
+- 先扫描 pawn 的 FA controller comp；**类型名全部唯一时返回 true 放行原逻辑**，零影响。
+- 存在重复 comp 时：用反射（`IFacialAnimationController.FaceTypeDefName` 属性 + `ExposableString(string)` 构造器）复刻 FA 的写入逻辑，但改用字典索引器覆盖（首个 comp 生效），然后返回 false 跳过 FA 会崩溃的 prefix。HAR 的同钩子 postfix 不受影响。
+
 ## 新增功能的标准流程
 
 1. **反编译定位**：在 `/tmp/rwsrc` 里 grep 关键词找到原版类，读懂门禁/缓存/调用链。
