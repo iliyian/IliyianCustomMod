@@ -11,6 +11,7 @@ iliyian 的个人 RimWorld 功能合集 mod，基于 Harmony。
 5. **取消机械师指挥范围限制** — mod 设置页开关，移除原版对已征召机械体 24.9 格的硬编码指挥圈（移动/攻击/浮条菜单全走 `CanCommandTo`，单点 patch 全部生效）。
 6. **FacialAnimation 雕像快照崩溃修复** — 鼠娘 + `fxz.Ratkin.FacialAnimation` 同装时，商人库存生成因同类型 FA controller comp 重复抛「An item with the same key」异常而中断；仅在检测到 FA 时打补丁，无重复 comp 时零影响。
 7. **金鸢尾兰交易请求任务崩溃修复** — `OberoniaAurea_Frame.QuestPart_InitiateSaleRequest` 的 `worldObject` 世界对象引用在旧存档中可能加载为 null，任务页签每帧重绘抛 NullReferenceException；补丁做空安全处理（仅在检测到 OA 框架 mod 时打补丁）。
+8. **PickUpAndHaul 抢资源刷屏静音** — 多个小人/机械体抢同一堆物资时，PUAaH 搬运任务预订失败会刷多行「Could not reserve ...」error。失败后 pawn 本来就会换个活干，报错纯属刷屏；仅在失败方正跑着 PUAaH 的搬运驱动时静音，原版预订失败照常报错（仅在检测到 PUAaH 时打补丁）。
 
 ## 安装
 

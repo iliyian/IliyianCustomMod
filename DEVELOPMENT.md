@@ -142,6 +142,19 @@ public bool CanCommandTo(LocalTargetInfo target)
 
 跳过原方法安全的依据：基类 `QuestPart.InvolvedFactions => Enumerable.Empty<Faction>()`、`QuestPart.Notify_QuestSignalReceived => {}`，均为空实现（反编译 `/tmp/rwsrc/RimWorld/QuestPart.cs` 确认）。两个 prefix 都带 `[HarmonyPriority(Priority.High)]` —— 它们会返回 false 跳过原方法，必须先于其他 mod 的同目标 prefix 执行。注意 `Verse.Signal` 是 **struct**，prefix 里不能写 `signal?.tag`（CS0023）。
 
+### 8. PickUpAndHaul 抢资源刷屏静音
+
+**症状**：日志反复刷多行 `Could not reserve Thing_Steel... (layer: null) for 某小人 for job HaulToInventory ... Existing reservers: ...`，来源堆栈恒为 `PickUpAndHaul.JobDriver_HaulToInventory:TryMakePreToilReservations`。
+
+**根因**（反编译 `/tmp/rwsrc/Verse.AI/ReservationManager.cs`）：PUAaH 的 `JobDriver_HaulToInventory.TryMakePreToilReservations` 对目标物和存放格调 `ReservationUtility.Reserve(..., errorOnFailed: true)`。多个搬运者（小人或机械体）竞争同一堆物资/同一格时，失败方走 `CanReserve == false` → `LogCouldNotReserveError`（私有方法，L716），打多行 error。之后 `StartJob` 正常失败、pawn 换任务，**逻辑上无害**，纯日志噪音。
+
+**补丁点**（PUAaH 未加载时整段跳过，`AccessTools.TypeByName` 无硬引用）：
+| 目标 | 类型 | 作用 |
+|---|---|---|
+| `Verse.AI.ReservationManager.LogCouldNotReserveError`（private） | prefix（有条件） | 失败方正跑着 `PickUpAndHaul.JobDriver_HaulToInventory` 时返回 false 跳过报错；原版预订失败不受影响 |
+
+判断依据是 `claimant.jobs.curDriver.GetType()`（对比日志可见失败时 `curToil=-1`，即 driver 已创建、toil 未启动，`curDriver` 已就位）。prefix 参数名用 `claimant` 匹配私有方法签名 `(Pawn claimant, Job job, ...)`。不整段静音的原因：其他调用方（原版 `DoBill`/`HaulToContainer` 等失败时）的报错仍有排查价值。
+
 ## 新增功能的标准流程
 
 1. **反编译定位**：在 `/tmp/rwsrc` 里 grep 关键词找到原版类，读懂门禁/缓存/调用链。

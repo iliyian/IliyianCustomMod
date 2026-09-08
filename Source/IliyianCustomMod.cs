@@ -82,9 +82,19 @@ namespace IliyianCustomMod
                     prefix: new HarmonyMethod(typeof(OberoniaAureaSaleRequestPatches), nameof(OberoniaAureaSaleRequestPatches.Notify_QuestSignalReceived_Prefix)));
             }
 
+            // Feature 8: mute PickUpAndHaul "Could not reserve" log spam (only patches when PUAaH is loaded).
+            Type puaahDriver = AccessTools.TypeByName("PickUpAndHaul.JobDriver_HaulToInventory");
+            if (puaahDriver != null)
+            {
+                harmony.Patch(
+                    AccessTools.Method(typeof(ReservationManager), "LogCouldNotReserveError"),
+                    prefix: new HarmonyMethod(typeof(PickUpAndHaulReserveSpamPatches), nameof(PickUpAndHaulReserveSpamPatches.LogCouldNotReserveError_Prefix)));
+            }
+
             Log.Message("[IliyianCustomMod] loaded: drill overlay, turrets vs predators, headgear modes, editable bandwidth, unlimited mech control range" +
                 (AccessTools.TypeByName("FacialAnimation.IFacialAnimationController") != null ? ", FacialAnimation snapshot fix" : "") +
-                (oaQuestPart != null ? ", OA sale-request quest fix" : "") + ".");
+                (oaQuestPart != null ? ", OA sale-request quest fix" : "") +
+                (puaahDriver != null ? ", PUAaH reserve-spam mute" : "") + ".");
         }
     }
 
@@ -488,6 +498,31 @@ namespace IliyianCustomMod
             if (signal.tag == (string)InSignalField?.GetValue(__instance))
                 Log.Warning("[IliyianCustomMod] Skipped Oberonia Aurea sale request signal: its worldObject no longer exists in the save.");
             return false; // base Notify_QuestSignalReceived is empty anyway
+        }
+    }
+
+    // =====================================================================
+    // Feature 8: PickUpAndHaul "Could not reserve" spam mute
+    // =====================================================================
+    // PickUpAndHaul's JobDriver_HaulToInventory.TryMakePreToilReservations
+    // reserves the target item and the drop cell with errorOnFailed=true. When
+    // several haulers (pawns or mechs) race for the same stack or cell, the
+    // loser fails CanReserve, and ReservationManager logs a full multi-line
+    // "Could not reserve ... Existing reservers: ..." error per attempt. The
+    // failed StartJob just makes the pawn pick another task, so the log is pure
+    // spam. Mute the error only for pawns currently running PUAaH's driver;
+    // vanilla failures still log.
+    public static class PickUpAndHaulReserveSpamPatches
+    {
+        private static readonly Type PuaahDriverType =
+            AccessTools.TypeByName("PickUpAndHaul.JobDriver_HaulToInventory");
+
+        public static bool LogCouldNotReserveError_Prefix(Pawn claimant)
+        {
+            // prefix param name "claimant" matches the private target's signature
+            return claimant?.jobs?.curDriver == null
+                || PuaahDriverType == null
+                || claimant.jobs.curDriver.GetType() != PuaahDriverType;
         }
     }
 
