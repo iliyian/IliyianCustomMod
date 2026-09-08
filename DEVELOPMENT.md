@@ -125,6 +125,23 @@ public bool CanCommandTo(LocalTargetInfo target)
 - 先扫描 pawn 的 FA controller comp；**类型名全部唯一时返回 true 放行原逻辑**，零影响。
 - 存在重复 comp 时：用反射（`IFacialAnimationController.FaceTypeDefName` 属性 + `ExposableString(string)` 构造器）复刻 FA 的写入逻辑，但改用字典索引器覆盖（首个 comp 生效），然后返回 false 跳过 FA 会崩溃的 prefix。HAR 的同钩子 postfix 不受影响。
 
+### 7. 金鸢尾兰交易请求任务崩溃修复
+
+**症状**：任务页签选中某条交易请求类任务后，每帧刷 `Exception filling window for RimWorld.MainTabWindow_Quests: System.NullReferenceException at OberoniaAurea_Frame.QuestPart_InitiateSaleRequest+<get_InvolvedFactions>`，并连带 `Mouse position stack is not empty`。
+
+**根因**（反编译 `OberoniaAurea_Frame.dll`，workshop 3159926804 的 `Frame_Temp/Assemblies/`）：
+- `QuestPart_InitiateSaleRequest` 用 `Scribe_References.Look` 存 `worldObject`（交易站点等世界对象）。对应世界对象在存档生命周期中被摧毁/清理后，引用加载回来就是 **null**。
+- 该类 `QuestLookTargets` getter 有 `worldObject != null` 检查，但 `InvolvedFactions` 直接 `if (worldObject.Faction != null)` —— 漏了 null 检查。`MainTabWindow_Quests.DoFactionInfo` 每帧枚举选中任务的 `InvolvedFactions` → 每帧 NRE。
+- 同类隐患：`Notify_QuestSignalReceived` 里 `worldObject.GetComponent<SaleRequestComp>()` 也没检查，信号触发时会炸。
+
+**补丁点**（OA 框架 mod 未加载时整段跳过，`AccessTools.TypeByName` 无硬引用）：
+| 目标 | 类型 | 作用 |
+|---|---|---|
+| `QuestPart_InitiateSaleRequest.get_InvolvedFactions` | prefix（返回 false） | 整体替换：返回 `worldObject?.Faction`（非空才 yield），null 时返回空集合 |
+| `QuestPart_InitiateSaleRequest.Notify_QuestSignalReceived` | prefix（有条件） | `worldObject == null` 时跳过原方法（信号匹配 `inSignal` 则打 warning）；否则放行 |
+
+跳过原方法安全的依据：基类 `QuestPart.InvolvedFactions => Enumerable.Empty<Faction>()`、`QuestPart.Notify_QuestSignalReceived => {}`，均为空实现（反编译 `/tmp/rwsrc/RimWorld/QuestPart.cs` 确认）。两个 prefix 都带 `[HarmonyPriority(Priority.High)]` —— 它们会返回 false 跳过原方法，必须先于其他 mod 的同目标 prefix 执行。注意 `Verse.Signal` 是 **struct**，prefix 里不能写 `signal?.tag`（CS0023）。
+
 ## 新增功能的标准流程
 
 1. **反编译定位**：在 `/tmp/rwsrc` 里 grep 关键词找到原版类，读懂门禁/缓存/调用链。

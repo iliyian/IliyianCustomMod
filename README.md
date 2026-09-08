@@ -8,6 +8,9 @@ iliyian 的个人 RimWorld 功能合集 mod，基于 Harmony。
 2. **炮塔射击捕食者** — 捕食者进入捕食状态（`PredatorHunt`）且猎物属于玩家阵营（小人或动物）时，射程内的炮塔会开火。原版机制中捕食者生成时是中立的，永远不会进入炮塔的目标缓存 `AttackTargetsCache`。需要视线，不隔墙射击。
 3. **头部装备/头发显示模式** — mod 设置页三选一：只显示装备（原版默认）/ 隐藏装备显示头发 / 装备头发同时显示。原版通过 `PawnRenderTree.AdjustParms` 的 `skipFlags` 隐藏头发导致"光头"，本 mod 清除该标记。设置更改后立即刷新所有小人缓存（`GlobalTextureAtlasManager.TryMarkPawnFrameSetDirty`），无需重新读档。
 4. **机械师带宽可编辑** — 选中机械师后 gizmo 栏新增「编辑机械带宽」按钮，弹窗直接设置带宽（按 pawn 持久化到存档，恢复原版值即自动清除覆盖）。
+5. **取消机械师指挥范围限制** — mod 设置页开关，移除原版对已征召机械体 24.9 格的硬编码指挥圈（移动/攻击/浮条菜单全走 `CanCommandTo`，单点 patch 全部生效）。
+6. **FacialAnimation 雕像快照崩溃修复** — 鼠娘 + `fxz.Ratkin.FacialAnimation` 同装时，商人库存生成因同类型 FA controller comp 重复抛「An item with the same key」异常而中断；仅在检测到 FA 时打补丁，无重复 comp 时零影响。
+7. **金鸢尾兰交易请求任务崩溃修复** — `OberoniaAurea_Frame.QuestPart_InitiateSaleRequest` 的 `worldObject` 世界对象引用在旧存档中可能加载为 null，任务页签每帧重绘抛 NullReferenceException；补丁做空安全处理（仅在检测到 OA 框架 mod 时打补丁）。
 
 ## 安装
 
@@ -26,5 +29,5 @@ cd Source && dotnet build -c Release
 
 ## 源码结构
 
-- `Source/IliyianCustomMod.cs` — 全部 Harmony 补丁、设置页、带宽编辑窗口
+- `Source/IliyianCustomMod.cs` — 全部 Harmony 补丁、设置页、带宽编辑窗口（各功能按 Feature 1~7 分区块注释）
 - `About/About.xml` — mod 元数据与描述
