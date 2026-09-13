@@ -12,6 +12,7 @@ iliyian 的个人 RimWorld 功能合集 mod，基于 Harmony。
 6. **FacialAnimation 雕像快照崩溃修复** — 鼠娘 + `fxz.Ratkin.FacialAnimation` 同装时，商人库存生成因同类型 FA controller comp 重复抛「An item with the same key」异常而中断；仅在检测到 FA 时打补丁，无重复 comp 时零影响。
 7. **金鸢尾兰交易请求任务崩溃修复** — `OberoniaAurea_Frame.QuestPart_InitiateSaleRequest` 的 `worldObject` 世界对象引用在旧存档中可能加载为 null，任务页签每帧重绘抛 NullReferenceException；补丁做空安全处理（仅在检测到 OA 框架 mod 时打补丁）。
 8. **PickUpAndHaul 抢资源刷屏静音** — 多个小人/机械体抢同一堆物资时，PUAaH 搬运任务预订失败会刷多行「Could not reserve ...」error。失败后 pawn 本来就会换个活干，报错纯属刷屏；仅在失败方正跑着 PUAaH 的搬运驱动时静音，原版预订失败照常报错（仅在检测到 PUAaH 时打补丁）。
+9. **畜栏门防堵** — 动物太多时，一只动物睡在畜栏门口（或门口掉落物品/尸体）会让门永远关不上，畜栏判定为未封闭后全体动物跑光。修复后：睡觉/倒下的动物不阻塞关门（门会直接关在它们身上，原版机制支持从不可通行格寻路，动物醒来后能自己走出去）；畜栏门格内的物品/尸体也不再卡门。清醒站立的动物仍会让门保持打开（不会夹到过路的兽群），门外物品当门挡的玩法不受影响。mod 设置页可关闭。
 
 ## 安装
 
@@ -30,5 +31,5 @@ cd Source && dotnet build -c Release
 
 ## 源码结构
 
-- `Source/IliyianCustomMod.cs` — 全部 Harmony 补丁、设置页、带宽编辑窗口（各功能按 Feature 1~7 分区块注释）
+- `Source/IliyianCustomMod.cs` — 全部 Harmony 补丁、设置页、带宽编辑窗口（各功能按 Feature 1~9 分区块注释）
 - `About/About.xml` — mod 元数据与描述

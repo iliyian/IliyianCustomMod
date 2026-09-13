@@ -155,6 +155,31 @@ public bool CanCommandTo(LocalTargetInfo target)
 
 判断依据是 `claimant.jobs.curDriver.GetType()`（对比日志可见失败时 `curToil=-1`，即 driver 已创建、toil 未启动，`curDriver` 已就位）。prefix 参数名用 `claimant` 匹配私有方法签名 `(Pawn claimant, Job job, ...)`。不整段静音的原因：其他调用方（原版 `DoBill`/`HaulToContainer` 等失败时）的报错仍有排查价值。
 
+### 9. 畜栏门防堵
+
+**症状**：畜栏动物太多时，一只动物睡在畜栏门口（动物没床就在原地躺下，可能正好在门格），殖民者开门进出后门永远关不上 → 门持续开着 600 tick 后 `ContainmentBreached` → 畜栏被判定为未封闭 → 全体动物从洞里跑光。门格内被掉落的物品/尸体占用同理。
+
+**原版机制**（`RimWorld/Building_Door.cs`，1.6.4871）：
+- 关门链路是双保险，**两处都要处理**：
+  1. `Tick()` 开门状态下每 tick 检查门格内是否有 Pawn（L363-370 `CellContains(cell, ThingCategory.Pawn)`），有就把 `ticksUntilClose` 重置回 `CloseDelayAdjusted`(110)——门根本走不到关门尝试那一步；
+  2. 走到了也没用：`DoorTryClose()`（L496）被 `BlockedOpenMomentary`（L161）拦下，门格 `OccupiedRect` 内只要有 **Item / Pawn / Corpse** 就返回 true。
+- 跑光链路：门开着时 `FreePassage`（L73）为真 → `AnimalPenEnclosureCalculator.RoamerCanPass`（`Verse/AnimalPenEnclosureCalculator.cs:49`）把该门视为可通过 → 畜栏 enclosure 计算失败（不封闭）→ `AnimalPenUtility.GetCurrentPenOf` 返回 null → 圈养动物按游荡者行动，自由出入。
+- **关门压在动物身上是安全的**：`Verse/Reachability.cs:219` `DetermineStartRegions` 在起点格不可走（关门后动物所在格不可通行）时退化为把周围 8 格相邻区域当寻路起点，被关在门里的动物醒来后可正常走出（门里门外都行，走出圈外会被处理者拴回，有 `Alert_AnimalRoaming` 提醒）。关门无挤压伤害。
+- 睡着的动物判定用 `pawn.needs.rest.Resting`（`RimWorld/Need_Rest.cs:79`，最近 `UpdateRateTicks` 内更新过 rest 状态）或 `pawn.Downed`。
+
+**补丁点**（本 mod 首个 transpiler）：
+| 目标 | 类型 | 作用 |
+|---|---|---|
+| `Building_Door.Tick` | transpiler | 替换 L365 的 `ThingGrid.CellContains(cell, Pawn)` 调用：栈序 `[cell, ThingCategory]`，插入 `ldarg.0` 后改为调 `OccupiedByResetPawn(cell, cat, door)`——睡觉/倒下的动物不计入关门倒计时重置，人形/机械体/清醒动物照旧 |
+| `Building_Door.get_BlockedOpenMomentary` | postfix（`HarmonyPriority(Priority.Last)`，拍板 `__result`） | 阻塞物只剩睡觉/倒下的动物 → 不阻塞；只剩物品/尸体且该门属于畜栏（`map.listerBuildings.allBuildingsAnimalPenMarkers` 逐个 `PenState.ContainsConnectedRegion(door.Position.GetRegion(map))`）→ 不阻塞；其余情形保持原版 |
+
+**边界处理**：
+- `IsPenDoor` → `PenState.Calc()` → `RoamerCanPass` → `FreePassage` → `WillCloseSoon` → `BlockedOpenMomentary` 存在递归回路，postfix 用静态 `inCheck` 防重入。
+- 多格门（`def.size != IntVec2.One`）需检查 protected 属性 `StuckOpen`（围墙缺失时必须保持常开，`AccessTools.Property` 反射，1x1 门恒为 false 跳过）；`AlwaysOpen` 门自身不会走关门分支，无需特判。
+- 物品/尸体仅在畜栏门放行，避免破坏"用物品当门挡"的原版玩法；动物判定全局生效（没人拿动物当门挡）。
+- transpiler 目标是 `Tick` 内唯一一处 `CellContains(IntVec3, ThingCategory)` 调用；设置关闭时 helper 直接回落原版逻辑。
+- 副作用评估：清醒动物站门里照样让门保持开（原版行为，兽群过门不被夹）；门关上后 `SpawnSetup` 加载时也不会因 BlockedOpenMomentary 强制开门（L283-286），旧存档"被睡死的门"读档后会在 110 tick 内自行关上。
+
 ## 新增功能的标准流程
 
 1. **反编译定位**：在 `/tmp/rwsrc` 里 grep 关键词找到原版类，读懂门禁/缓存/调用链。
