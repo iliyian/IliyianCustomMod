@@ -180,6 +180,15 @@ public bool CanCommandTo(LocalTargetInfo target)
 - transpiler 目标是 `Tick` 内唯一一处 `CellContains(IntVec3, ThingCategory)` 调用；设置关闭时 helper 直接回落原版逻辑。
 - 副作用评估：清醒动物站门里照样让门保持开（原版行为，兽群过门不被夹）；门关上后 `SpawnSetup` 加载时也不会因 BlockedOpenMomentary 强制开门（L283-286），旧存档"被睡死的门"读档后会在 110 tick 内自行关上。
 
+### 10. 迫击炮自然冷却
+
+**原版机制**（`RimWorld/Building_TurretGun.cs` Tick，L298-335）：
+- `burstCooldownTicksLeft--` 只在 `Active && (mannableComp == null || mannableComp.MannedNow) && !IsStunned` 分支里执行。有人操作的迫击炮射击后冷却正常倒数；**炮手一走开，Tick 走 else 分支只做 `ResetCurrentTarget()`，冷却冻结**——下次拉人上来还得从原值等起。
+- 自动炮塔（无 `CompMannable`）不受影响（`mannableComp == null` 恒在递减分支）。
+- `burstCooldownTicksLeft` 是 protected 字段，Harmony postfix 可按名字直接注入 `ref int`。
+
+**补丁点**：`Building_TurretGun.Tick` postfix —— `def.building.IsMortar` 且带 `CompMannable` 且 `MannedNow == false` 时补一刀 `burstCooldownTicksLeft--`，保持原版速率（每 tick 1）。无人迫击炮本来就不会开火，此补丁只让"CanFireIn"倒计时在无人时继续走；有人操作的那一 tick 原版已递减过，postfix 里 `MannedNow` 为真时直接跳过，避免双重递减。设置项 `MortarIdleCooldown` 默认开。
+
 ## 新增功能的标准流程
 
 1. **反编译定位**：在 `/tmp/rwsrc` 里 grep 关键词找到原版类，读懂门禁/缓存/调用链。

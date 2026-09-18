@@ -92,6 +92,12 @@ namespace IliyianCustomMod
                     prefix: new HarmonyMethod(typeof(PickUpAndHaulReserveSpamPatches), nameof(PickUpAndHaulReserveSpamPatches.LogCouldNotReserveError_Prefix)));
             }
 
+            // Feature 10: mortars keep cooling down while unmanned (vanilla
+            // freezes burstCooldownTicksLeft in the manned branch of Tick).
+            harmony.Patch(
+                AccessTools.Method(typeof(Building_TurretGun), "Tick"),
+                postfix: new HarmonyMethod(typeof(MortarIdleCooldownPatches), nameof(MortarIdleCooldownPatches.Tick_Postfix)));
+
             // Feature 9: pen doors close despite sleeping animals / dropped items
             // jamming the doorway (animals can't open doors; closing on them is
             // safe — vanilla lets pawns path out of impassable cells).
@@ -104,6 +110,7 @@ namespace IliyianCustomMod
                 postfix: new HarmonyMethod(typeof(PenDoorFixPatches), nameof(PenDoorFixPatches.BlockedOpenMomentary_Postfix)));
 
             Log.Message("[IliyianCustomMod] loaded: drill overlay, turrets vs predators, headgear modes, editable bandwidth, unlimited mech control range" +
+                ", mortar idle cooldown" +
                 ", pen door close fix" +
                 (AccessTools.TypeByName("FacialAnimation.IFacialAnimationController") != null ? ", FacialAnimation snapshot fix" : "") +
                 (oaQuestPart != null ? ", OA sale-request quest fix" : "") +
@@ -692,6 +699,34 @@ namespace IliyianCustomMod
     }
 
     // =====================================================================
+    // Feature 10: mortars cool down while unmanned
+    // =====================================================================
+    // Vanilla Building_TurretGun.Tick only decrements burstCooldownTicksLeft
+    // inside the Active && (mannableComp == null || MannedNow) branch
+    // (Building_TurretGun.cs:298-335), so once the gunner walks away the
+    // mortar's cooldown freezes at whatever it was. Postfix: when a mortar is
+    // not manned, keep ticking the cooldown down at the vanilla rate (1 tick
+    // per tick). Unmanned mortars can't fire anyway, so this only ever makes
+    // the "CanFireIn" counter move; manned/auto turrets are left to vanilla.
+    // burstCooldownTicksLeft is a protected field — Harmony injects it by name.
+    public static class MortarIdleCooldownPatches
+    {
+        private static bool Enabled => IliyianCustomModMod.Settings?.MortarIdleCooldown != false;
+
+        public static void Tick_Postfix(Building_TurretGun __instance, ref int burstCooldownTicksLeft)
+        {
+            if (burstCooldownTicksLeft <= 0 || !Enabled)
+                return;
+            if (!__instance.Spawned || !__instance.def.building.IsMortar)
+                return;
+            CompMannable mannable = __instance.GetComp<CompMannable>();
+            if (mannable != null && mannable.MannedNow)
+                return; // manned: vanilla Tick already decremented this tick
+            burstCooldownTicksLeft--;
+        }
+    }
+
+    // =====================================================================
     // Mod settings
     // =====================================================================
     public class IliyianCustomModMod : Mod
@@ -728,6 +763,9 @@ namespace IliyianCustomMod
             listing.CheckboxLabeled("取消机械师对机械体的征召区域限制 (原版 24.9 格指挥圈)", ref settings.UnlimitedMechControlRange);
 
             listing.Gap(8f);
+            listing.CheckboxLabeled("迫击炮自然冷却 (无人操作时冷却时间继续降低)", ref settings.MortarIdleCooldown);
+
+            listing.Gap(8f);
             listing.CheckboxLabeled("畜栏门防堵 (睡觉/倒下的动物和畜栏内的物品尸体不再卡住关门)", ref settings.PenDoorCloseFix);
 
             listing.Gap(8f);
@@ -742,6 +780,7 @@ namespace IliyianCustomMod
     {
         public HeadgearMode HeadgearMode = HeadgearMode.GearOnly;
         public bool UnlimitedMechControlRange = false;
+        public bool MortarIdleCooldown = true;
         public bool PenDoorCloseFix = true;
 
         public override void ExposeData()
@@ -749,6 +788,7 @@ namespace IliyianCustomMod
             base.ExposeData();
             Scribe_Values.Look(ref HeadgearMode, "headgearMode", HeadgearMode.GearOnly);
             Scribe_Values.Look(ref UnlimitedMechControlRange, "unlimitedMechControlRange", false);
+            Scribe_Values.Look(ref MortarIdleCooldown, "mortarIdleCooldown", true);
             Scribe_Values.Look(ref PenDoorCloseFix, "penDoorCloseFix", true);
         }
     }
