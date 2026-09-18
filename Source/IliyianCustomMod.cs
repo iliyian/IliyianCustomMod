@@ -711,18 +711,25 @@ namespace IliyianCustomMod
     // burstCooldownTicksLeft is a protected field — Harmony injects it by name.
     public static class MortarIdleCooldownPatches
     {
+        // protected field; the workshop 0Harmony build does NOT resolve target
+        // fields by name in patch signatures ("Parameter not found"), so use a
+        // compiled FieldRef instead of a `ref int` postfix parameter.
+        private static readonly AccessTools.FieldRef<Building_TurretGun, int> CooldownRef =
+            AccessTools.FieldRefAccess<Building_TurretGun, int>("burstCooldownTicksLeft");
+
         private static bool Enabled => IliyianCustomModMod.Settings?.MortarIdleCooldown != false;
 
-        public static void Tick_Postfix(Building_TurretGun __instance, ref int burstCooldownTicksLeft)
+        public static void Tick_Postfix(Building_TurretGun __instance)
         {
-            if (burstCooldownTicksLeft <= 0 || !Enabled)
+            if (!Enabled || __instance == null || !__instance.Spawned || !__instance.def.building.IsMortar)
                 return;
-            if (!__instance.Spawned || !__instance.def.building.IsMortar)
+            ref int cooldown = ref CooldownRef(__instance);
+            if (cooldown <= 0)
                 return;
             CompMannable mannable = __instance.GetComp<CompMannable>();
             if (mannable != null && mannable.MannedNow)
                 return; // manned: vanilla Tick already decremented this tick
-            burstCooldownTicksLeft--;
+            cooldown--;
         }
     }
 
