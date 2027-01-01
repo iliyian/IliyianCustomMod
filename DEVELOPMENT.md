@@ -6,18 +6,36 @@
 
 | 工具 | 用途 |
 |---|---|
-| .NET SDK (`dotnet build -c Release`) | 编译，目标 net472 |
+| .NET SDK (`dotnet build -c Release`) | 编译（本机 SDK 8.0，csproj 手动引用游戏自带的 .NET 10 运行时程序集，见下） |
 | `ilspycmd`（`dotnet tool install -g ilspycmd`，需匹配已装 .NET runtime 版本） | 反编译 `Assembly-CSharp.dll` |
 | `gh` CLI | GitHub 仓库管理 |
+
+> RimWorld 1.7（5041+）已迁移到 WaylithCLR（.NET 10），游戏目录结构变了：
+> `Assembly-CSharp.dll` 直接在游戏根目录（不再有 `RimWorldWin64_Data/Managed/`）；
+> UnityEngine 程序集被 `UnityStubs.dll` 取代（运行时有 `UnityEngine* => UnityStubs` 重定向）；
+> Harmony 在 workshop `2009463077/1.7/Assemblies/0Harmony.dll`（.NET 10 版）。
+> 本机只有 .NET SDK 8，无法直接 `TargetFramework=net10.0`，所以 csproj 用 `net8.0` +
+> `DisableImplicitFrameworkReferences`/`NoStdLib`，显式引用 .NET 10 **引用程序集**（NuGet 包
+> `Microsoft.NETCore.App.Ref` 10.0.15 解压出的 `ref/net10.0/*.dll`，放到当前用户目录的
+> `%USERPROFILE%\.refpacks\net10.0`，csproj 里用 `$(UserProfile)\.refpacks\net10.0` 引用）。坑：不要直接引用游戏根目录的 `System.Runtime.dll` /
+> `System.Private.CoreLib.dll`——前者是转发门面、后者是运行时实现，编译产物会绑定到
+> `System.Private.CoreLib`，WaylithCLR 加载时直接 `ReflectionTypeLoadException`。编译产物必须像其他
+> 1.7 mod 一样只引用 `System.Runtime v10.0.0.0`。
+> 之前 net472 的旧 DLL 在 1.7 下也能靠 WaylithCLR 的官方兼容层（`UnityEngine* => UnityStubs` 重定向 +
+> LaxAssemblyBinding）加载，但新编译产物直接对齐 1.7。
+>
+> 验证注意：不通过 Steam 直接 `RimWorld.exe -quicktest` 时，workshop 里的 mod 不会加载（包括 Harmony）——
+> 依赖 `0Harmony` 的 mod 会报 `Could not load type 'HarmonyLib.CodeInstruction' from assembly '0Harmony...'`。
+> 本地验证时把 Harmony 临时复制成 `RimWorld/Mods/HarmonyLocal`（同名 packageId）再 quicktest，验证完删掉。
 
 ### 反编译流程（排查原版机制的起手式）
 
 ```bash
-# 主程序集 → /tmp/rwsrc（-p 输出按命名空间分目录的 .cs 项目）
-ilspycmd "C:/Program Files (x86)/Steam/steamapps/common/RimWorld/RimWorldWin64_Data/Managed/Assembly-CSharp.dll" -p -o /tmp/rwsrc
+# 主程序集 → /tmp/rwsrc17（-p 输出按命名空间分目录的 .cs 项目）
+ilspycmd "C:/Program Files (x86)/Steam/steamapps/common/RimWorld/Assembly-CSharp.dll" -p -o /tmp/rwsrc17
 
 # 任意 mod DLL 同理，例如 HAR：
-ilspycmd ".../workshop/content/294100/839005762/1.6/Assemblies/AlienRace.dll" -p -o /tmp/har
+ilspycmd ".../workshop/content/294100/839005762/1.7/Assemblies/AlienRace.dll" -p -o /tmp/har
 ```
 
 注意：游戏目录自带 `Source/` 文件夹**不完整**，不能代替反编译。
@@ -189,11 +207,30 @@ public bool CanCommandTo(LocalTargetInfo target)
 
 **补丁点**：`Building_TurretGun.Tick` postfix —— `def.building.IsMortar` 且带 `CompMannable` 且 `MannedNow == false` 时补一刀 `burstCooldownTicksLeft--`，保持原版速率（每 tick 1）。无人迫击炮本来就不会开火，此补丁只让"CanFireIn"倒计时在无人时继续走；有人操作的那一 tick 原版已递减过，postfix 里 `MannedNow` 为真时直接跳过，避免双重递减。设置项 `MortarIdleCooldown` 默认开。
 
+### 11. 动物可同格睡觉
+
+**症状**：畜栏动物爆满后频繁弹出「某个动物由于极度疲劳而昏倒了」（`MessageInvoluntarySleep`），且同一只动物反复弹。存档里可验证：未命名畜栏 23×11 格、592 只动物、可站立地面仅 179 格；179 格全被睡觉动物的格子预订占满，清醒且 Rest<0.3 的动物 100+ 只全在做 `GotoWander/Wait_Wander`；Rest=0 的动物 `ticksAtZero` 上万但 `curJob` 不是 LayDown。
+
+**原版机制**：
+- 动物休息走 `JobGiver_GetRest.TryGiveJob` → `RestUtility.FindBedFor`（动物床）→ 否则 `TryFindGroundSleepSpotFor`。
+- `IsValidCell` 要求 `!forbidden && !avoidWander && pawn.CanReserve(cell)`；打地铺在 `JobDriver_LayDown.TryMakePreToilReservations` 里 `Reserve(cell, maxPawns:1)`。
+- `ReservationManager` 对格子目标 `stackCount` 上限就是 1（`num=1`，`num2+num4 > num` 直接失败），所以一个格子永远只能被一只地面睡眠动物预订。
+- 格子预订全满时 `GetRest` 返回 null → 动物继续清醒 → Rest 掉到 0 → `Need_Rest.NeedInterval` 在 `ticksAtZero > 1000` 后按 MTB（0.25d→0.125d→1/12d→0.0625d）触发强制睡倒：发 `MessageInvoluntarySleep`（中文「由于极度疲劳而昏倒了」）+ `TaleDefOf.Exhausted`，然后 `StartJob(LayDown, 目标=自己脚下格, preToilReservationsCanFail:true)`。
+- 但它脚下那格恰好也被别的睡眠动物预订 → `TryMakePreToilReservations` 失败 → `StartJob` 走进 `else if (preToilReservationsCanFail)` → `EndCurrentJob(QueuedNoLongerValid)` 立刻取消。动物根本没睡成，`ticksAtZero` 继续涨、MTB 越来越短 → 同一只动物刷屏式反复「昏倒」。
+
+**补丁点**（设置项 `AnimalShareSleepSpots` 默认开）：
+| 目标 | 类型 | 作用 |
+|---|---|---|
+| `RimWorld.JobGiver_GetRest.IsValidCell(Pawn, IntVec3)`（private static） | prefix | 动物跳过 `pawn.CanReserve(cell)`，只保留 `!forbidden && !avoidWander` |
+| `RimWorld.JobDriver_LayDown.TryMakePreToilReservations(bool)` | prefix | 动物且 `Bed == null`（打地铺）时直接 `__result = true` 跳过预订；床上睡眠与人类/机械体走原版 |
+
+**边界**：床上睡眠（`Bed != null`，包括 AnimalBed/AnimalSleepingSpot）仍保持原版一格一只；同格睡眠只是不再预订格子，pawn 站立/行走本来就可以同格（拥挤畜栏里常见十几只重叠），每只动物各自 tick 自己的 Rest 需求，互不影响。附带效果：动物「原地躺下」检查通过后基本都在当前格直接睡，不再需要满地图找空位。
+
 ## 新增功能的标准流程
 
-1. **反编译定位**：在 `/tmp/rwsrc` 里 grep 关键词找到原版类，读懂门禁/缓存/调用链。
-2. **写 patch**：优先 postfix 改 `__result` / 参数；改 `ref` 参数（如 `PawnDrawParms`）用 `ref` 签名。私有成员一律 `AccessTools`。
-3. **编译**：`cd Source && dotnet build -c Release`（缺 Unity 模块引用会报 CS0012，往 csproj 补 `UnityEngine.XxxModule.dll`）。
+1. **反编译定位**：在 `/tmp/rwsrc17` 里 grep 关键词找到原版类，读懂门禁/缓存/调用链。
+2. **写 patch**：优先 postfix 改 `__result` / 参数；改 `ref` 参数（如 `PawnDrawParms`）用 `ref` 签名。私有成员一律 `AccessTools`。新功能放 `Source/Features/<功能名>Patches.cs`，在 `Source/Bootstrap.cs` 注册。
+3. **编译**：`cd Source && dotnet build -c Release`（csproj 已改为直接引用 1.7 游戏目录的 `Assembly-CSharp.dll`、`UnityStubs.dll`、Harmony 1.7 和游戏根目录 .NET 10 运行时程序集）。
 4. **部署**：`cp -r ../About ../Assemblies "C:/Program Files (x86)/Steam/steamapps/common/RimWorld/Mods/IliyianCustomMod/"`
 5. **验证**：游戏内看日志 `[IliyianCustomMod] loaded: ...`；Harmony 冲突会在这里报红。
 6. **提交**：`git add -A && git commit && git push`（repo: `iliyian/IliyianCustomMod`，public）。

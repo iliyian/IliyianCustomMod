@@ -1,4 +1,4 @@
-# Iliyian Custom Mod (RimWorld 1.6)
+# Iliyian Custom Mod (RimWorld 1.6 / 1.7)
 
 iliyian 的个人 RimWorld 功能合集 mod，基于 Harmony。
 
@@ -13,6 +13,8 @@ iliyian 的个人 RimWorld 功能合集 mod，基于 Harmony。
 7. **金鸢尾兰交易请求任务崩溃修复** — `OberoniaAurea_Frame.QuestPart_InitiateSaleRequest` 的 `worldObject` 世界对象引用在旧存档中可能加载为 null，任务页签每帧重绘抛 NullReferenceException；补丁做空安全处理（仅在检测到 OA 框架 mod 时打补丁）。
 8. **PickUpAndHaul 抢资源刷屏静音** — 多个小人/机械体抢同一堆物资时，PUAaH 搬运任务预订失败会刷多行「Could not reserve ...」error。失败后 pawn 本来就会换个活干，报错纯属刷屏；仅在失败方正跑着 PUAaH 的搬运驱动时静音，原版预订失败照常报错（仅在检测到 PUAaH 时打补丁）。
 9. **畜栏门防堵** — 动物太多时，一只动物睡在畜栏门口（或门口掉落物品/尸体）会让门永远关不上，畜栏判定为未封闭后全体动物跑光。修复后：睡觉/倒下的动物不阻塞关门（门会直接关在它们身上，原版机制支持从不可通行格寻路，动物醒来后能自己走出去）；畜栏门格内的物品/尸体也不再卡门。清醒站立的动物仍会让门保持打开（不会夹到过路的兽群），门外物品当门挡的玩法不受影响。mod 设置页可关闭。
+10. **迫击炮自然冷却** — 无人操作的迫击炮在炮手离开后冷却倒计时不再冻结，按原版速率继续降低（只影响 `CanFireIn` 倒计时，无人炮不会开火）。mod 设置页可关闭。
+11. **动物可同格睡觉** — 畜栏过于拥挤时，原版地面睡眠每格只能被一只动物预订，休息位置耗尽后动物会一直无法睡觉，最终因精疲力竭倒下（`MessageInvoluntarySleep` 刷屏）。本功能让动物打地铺时跳过格子预订，允许多只动物睡在同一格（动物床仍保持原版独占）；mod 设置页可关闭。
 
 ## 安装
 
@@ -31,5 +33,7 @@ cd Source && dotnet build -c Release
 
 ## 源码结构
 
-- `Source/IliyianCustomMod.cs` — 全部 Harmony 补丁、设置页、带宽编辑窗口（各功能按 Feature 1~9 分区块注释）
+- `Source/Bootstrap.cs` — 启动时统一注册所有 Harmony 补丁
+- `Source/Settings.cs` — mod 设置页与持久化设置
+- `Source/Features/*.cs` — 每项功能一个文件，按 Feature 1~11 命名（如 `AnimalShareSleepPatches.cs`、`PenDoorFixPatches.cs`）
 - `About/About.xml` — mod 元数据与描述
