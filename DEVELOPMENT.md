@@ -270,6 +270,22 @@ public bool CanCommandTo(LocalTargetInfo target)
 - 原版不同 def 共享 replaceTags 的替换流程不受影响（`IsSameDefStuffReplacement` 只匹配同 def 不同材料）。
 - 只支持通过普通建造菜单把同 def 不同材料蓝图盖在已有建筑上，没有额外加「Replace」设计器按钮。
 
+### 14. 记住资源栏分类展开/折叠状态
+
+**原版机制**（`RimWorld/ResourceReadout.cs` + `Listing_ResourceReadout.cs` + `Verse/Listing_Tree.cs`）：
+- 左侧分类资源栏 `ResourceReadout.DoReadoutCategorized` 用 `Listing_ResourceReadout.DoCategory(node, 0, 32)` 绘制；展开/折叠按钮走 `Listing_Tree.OpenCloseWidget(node, indentLevel, openMask)`，点击后 `node.SetOpen(openMask, !flag)`，状态存在 `TreeNode.openBits`（`TreeNode.cs` 私有 int 位掩码），资源栏用 `openMask = 32`。
+- `TreeNode_ThingCategory` 挂在 `ThingCategoryDef.treeNode` 上，在 `ThingCategoryDef.PostLoad` 里新建；读档/重载 Defs 时（`PlayDataLoader` 重置流程）会重建或重置，所以状态不随存档保存、每次读档恢复默认（全折叠）。
+- 其他树 UI（ThingFilter 等）使用不同的 openMask，不能碰其它位。
+
+**实现**（`ResourceReadoutCollapseStatePatches` + `ResourceReadoutStateComponent : GameComponent`，设置项 `RememberResourceReadoutState` 默认开）：
+| 目标 | 类型 | 作用 |
+|---|---|---|
+| `Verse.Listing_Tree.OpenCloseWidget(TreeNode, int, int)` | postfix | 点击后 `__result` 为真且 `openMask == 32` 时，读 `node.IsOpen(32)` 写入当前 Game 的 `ResourceReadoutStateComponent.SetExpanded(catDef.defName, expanded)` |
+| `Verse.ThingCategoryNodeDatabase.FinalizeInit()` | postfix | Defs 热重载重建 TreeNode 后，把存档里的展开集合重新写回所有 `ThingCategoryDef.treeNode` 的 bit 32 |
+
+- `ResourceReadoutStateComponent` 存 `List<string> expandedCategories`（展开的分类 defName），`Scribe_Collections.Look(..., LookMode.Value)` 随存档保存；`ExposeData` PostLoadInit、`FinalizeInit`、`LoadedGame` 都调用 `ApplyState`（对所有分类 `SetOpen(32, expanded.Contains(defName))`，用 `DefDatabase<ThingCategoryDef>.AllDefs`）。
+- 旧存档没有该组件时，`Game.FillComponents` 会自动创建空组件 → 全部折叠，保持原版默认；存档里已不存在的分类 defName 在 Apply 时自然被忽略；新开档同样从空列表开始。是**按存档**保存的状态（不同存档各自独立）。
+
 ## 新增功能的标准流程
 
 1. **反编译定位**：在 `/tmp/rwsrc17` 里 grep 关键词找到原版类，读懂门禁/缓存/调用链。

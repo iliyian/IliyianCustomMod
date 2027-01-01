@@ -63,6 +63,9 @@ namespace IliyianCustomMod
             listing.CheckboxLabeled("原地替换建筑材料 (同种建筑换材料时直接原地改造, 不拆毁重建, 保留内部状态)", ref settings.InPlaceMaterialReplace);
 
             listing.Gap(8f);
+            listing.CheckboxLabeled("记住资源栏分类展开/折叠状态 (按存档保存, 重开游戏不再重置)", ref settings.RememberResourceReadoutState);
+
+            listing.Gap(8f);
             listing.Label("提示: 机械师选中后可用「编辑机械带宽」gizmo 直接改带宽。");
 
             listing.End();
@@ -79,6 +82,7 @@ namespace IliyianCustomMod
         public bool AnimalShareSleepSpots = true;
         public bool CancelWeaponGripIncompatibility = true;
         public bool InPlaceMaterialReplace = true;
+        public bool RememberResourceReadoutState = true;
 
         public override void ExposeData()
         {
@@ -90,6 +94,7 @@ namespace IliyianCustomMod
             Scribe_Values.Look(ref AnimalShareSleepSpots, "animalShareSleepSpots", true);
             Scribe_Values.Look(ref CancelWeaponGripIncompatibility, "cancelWeaponGripIncompatibility", true);
             Scribe_Values.Look(ref InPlaceMaterialReplace, "inPlaceMaterialReplace", true);
+            Scribe_Values.Look(ref RememberResourceReadoutState, "rememberResourceReadoutState", true);
         }
     }
 }

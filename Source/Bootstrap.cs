@@ -154,11 +154,23 @@ namespace IliyianCustomMod
                 AccessTools.Method(typeof(Frame), nameof(Frame.CompleteConstruction)),
                 prefix: new HarmonyMethod(typeof(InPlaceMaterialReplacePatches), nameof(InPlaceMaterialReplacePatches.CompleteConstruction_Prefix)));
 
+            // Feature 14: remember the resource readout's collapsed/expanded
+            // categories in the save (vanilla stores them in TreeNode.openBits
+            // which reset when defs are rebuilt).
+            SafePatch(harmony,
+                AccessTools.Method(typeof(Listing_Tree), "OpenCloseWidget"),
+                postfix: new HarmonyMethod(typeof(ResourceReadoutCollapseStatePatches), nameof(ResourceReadoutCollapseStatePatches.OpenCloseWidget_Postfix)));
+
+            SafePatch(harmony,
+                AccessTools.Method(typeof(ThingCategoryNodeDatabase), nameof(ThingCategoryNodeDatabase.FinalizeInit)),
+                postfix: new HarmonyMethod(typeof(ResourceReadoutCollapseStatePatches), nameof(ResourceReadoutCollapseStatePatches.FinalizeInit_Postfix)));
+
             Log.Message("[IliyianCustomMod] loaded: drill overlay, turrets vs predators, headgear modes, editable bandwidth, unlimited mech control range" +
                 ", mortar idle cooldown" +
                 ", pen door close fix" +
                 ", animal shared sleep spots" +
                 ", in-place material replace" +
+                ", resource readout state persisted" +
                 (newRatkinGripMethod != null ? ", weapon grip incompatibility removed" : "") +
                 (AccessTools.TypeByName("FacialAnimation.IFacialAnimationController") != null ? ", FacialAnimation snapshot fix" : "") +
                 (oaQuestPart != null ? ", OA sale-request quest fix" : "") +
