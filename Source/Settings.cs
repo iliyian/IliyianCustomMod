@@ -57,6 +57,12 @@ namespace IliyianCustomMod
             listing.CheckboxLabeled("动物可同格睡觉 (多只动物可睡在同一格, 避免拥挤畜栏找不到休息位置而精疲力竭)", ref settings.AnimalShareSleepSpots);
 
             listing.Gap(8f);
+            listing.CheckboxLabeled("取消武器/盾牌握持不兼容 (如鼠族塔盾可同时装备双手武器; 需 NewRatkin)", ref settings.CancelWeaponGripIncompatibility);
+
+            listing.Gap(8f);
+            listing.CheckboxLabeled("原地替换建筑材料 (同种建筑换材料时直接原地改造, 不拆毁重建, 保留内部状态)", ref settings.InPlaceMaterialReplace);
+
+            listing.Gap(8f);
             listing.Label("提示: 机械师选中后可用「编辑机械带宽」gizmo 直接改带宽。");
 
             listing.End();
@@ -71,6 +77,8 @@ namespace IliyianCustomMod
         public bool MortarIdleCooldown = true;
         public bool PenDoorCloseFix = true;
         public bool AnimalShareSleepSpots = true;
+        public bool CancelWeaponGripIncompatibility = true;
+        public bool InPlaceMaterialReplace = true;
 
         public override void ExposeData()
         {
@@ -80,6 +88,8 @@ namespace IliyianCustomMod
             Scribe_Values.Look(ref MortarIdleCooldown, "mortarIdleCooldown", true);
             Scribe_Values.Look(ref PenDoorCloseFix, "penDoorCloseFix", true);
             Scribe_Values.Look(ref AnimalShareSleepSpots, "animalShareSleepSpots", true);
+            Scribe_Values.Look(ref CancelWeaponGripIncompatibility, "cancelWeaponGripIncompatibility", true);
+            Scribe_Values.Look(ref InPlaceMaterialReplace, "inPlaceMaterialReplace", true);
         }
     }
 }

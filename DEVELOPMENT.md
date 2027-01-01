@@ -226,10 +226,54 @@ public bool CanCommandTo(LocalTargetInfo target)
 
 **边界**：床上睡眠（`Bed != null`，包括 AnimalBed/AnimalSleepingSpot）仍保持原版一格一只；同格睡眠只是不再预订格子，pawn 站立/行走本来就可以同格（拥挤畜栏里常见十几只重叠），每只动物各自 tick 自己的 Rest 需求，互不影响。附带效果：动物「原地躺下」检查通过后基本都在当前格直接睡，不再需要满地图找空位。
 
+### 12. 取消武器/盾牌握持不兼容（NewRatkin）
+
+**原版机制**（NewRatkinPlus 1.7，`NewRatkin.dll`；1.6 附带源码 `StaminaShield/` 与 1.7 反编译一致）：
+- 武器用 `NewRatkin.CompWeaponGripType` 声明握持类型（`OneHand` / `TwoHand` / `Special`）；盾牌等装备用 `NewRatkin.CompGripTypeFilter` 声明白名单 `allowedGripTypes`（鼠族塔盾只允许 `OneHand`；旧版还支持 `allowedWeaponTags` 回退）。
+- 两个入口都调 `CompGripTypeFilter.TryIsWeaponAllowed(ThingDef, out string)`：
+  - `NewRatkin.EquipmentUtility_CanEquip_Patch.CanEquip_Postfix`（Harmony postfix `EquipmentUtility.CanEquip`）：防具穿脱时检查已在手的武器，或武器换上时检查已穿防具，不兼容则 `__result=false` + 自定义 `cantReason`（「不兼容」）。
+  - `CompGripTypeFilter.Notify_Equipped(Pawn)`：盾牌刚穿上时若手持武器不兼容则 `TryDropEquipment` 丢下武器并弹提示。
+- 另有 `BodyTypeEquipRestrictionRegistry`（体型限制）与本功能无关。
+
+**补丁点**（仅在 `AccessTools.TypeByName("NewRatkin.CompGripTypeFilter") != null` 时注册，无硬引用）：
+| 目标 | 类型 | 作用 |
+|---|---|---|
+| `NewRatkin.CompGripTypeFilter.TryIsWeaponAllowed(ThingDef, out string)` | prefix | 设置开启时直接 `__result = true` 并跳过原方法 |
+
+调用方只在返回 false 时才读取 `reason`，跳过原方法不会导致使用未赋值的 out 参数。信息面板仍正常显示握持类型文字。设置项 `CancelWeaponGripIncompatibility` 默认开。
+
+### 13. 原地替换建筑材料 (Replace Stuff)
+
+**原版 1.7 已有相关机制**（`GenConstruct.CanReplace` / `CanPlaceBlueprintOver` / `WorkGiver_DeconstructForBlueprint`）：
+- 建筑可声明 `replaceTags`（原版 Wall/Fence、Door、Bed、Chair、Table、Conduit、Barricade 等有）；`CanReplace(placing, existing, placingStuff, existingStuff)` 只在「内置建筑 def 相同且材料不同」或「两个 def 有共同 replaceTag」时允许把蓝图盖在旧建筑上。
+- 但原版流程会先由 `WorkGiver_DeconstructForBlueprint` 对旧建筑发 `DeconstructForBlueprint` 作业**拆掉旧建筑**再建新的（`JobDriver_DeconstructForBlueprint : JobDriver_Deconstruct`），且没有 replaceTags 的建筑（大量 mod 建筑）连蓝图都放不上去。
+
+**本功能实现**（`InPlaceMaterialReplacePatches`，设置项 `InPlaceMaterialReplace` 默认开）：只针对「同一建筑 def、不同材料」，走原版蓝图/Frame 施工流程，但旧建筑全程存活，完工时就地改材料。
+| 目标 | 类型 | 作用 |
+|---|---|---|
+| `GenConstruct.CanReplace(BuildableDef, BuildableDef, ThingDef, ThingDef)` | postfix | 原版返回 false 时，若 `BuiltDefOf(placing) == BuiltDefOf(existing)` 且 `MadeFromStuff` 且材料不同 → 返回 true（允许同建筑换材料蓝图盖上去，不需要 replaceTags） |
+| `GenSpawn.SpawningWipes(BuildableDef, BuildableDef)` | postfix | `newEntDef` 是 Frame 且其目标建筑 def 等于 `oldEntDef`（非蓝图/框架）时返回 false：蓝图转 Frame 时（`Blueprint.TryReplaceWithSolidThing` 里显式 `WipeExistingThings` + `GenSpawn.Spawn`）不再销毁旧建筑 |
+| `GenConstruct.BlocksConstruction(Thing, Thing)` | postfix | 蓝图/Frame 与旧建筑是同 def 不同材料的一对时，旧建筑不算阻挡（`FirstBlockingThing` 影响送货、`WorkGiver_ConstructFinishFrames`、`CanConstruct`） |
+| `WorkGiver_DeconstructForBlueprint.HasJobOnThing` | prefix | 同格存在「同 def 不同材料」的己方 `Blueprint_Build` 时返回 false，阻止原版先把旧建筑拆掉 |
+| `Frame.CompleteConstruction(Pawn)` | prefix | 在 Frame 占位格里找到仍存在的旧建筑（同 def、材料不同、已生成）时：执行原地替换并跳过原版（不生成新建筑） |
+
+**原地替换步骤**（`FinishInPlaceReplace`，参考 Replace Stuff 的做法，基于 1.7 API 重写）：
+1. `GenLeaving.CanBuildingLeaveResources(old, DestroyMode.Deconstruct)` 为真时按 `resourcesFractionWhenDeconstructed`（默认 0.75）计算旧材料返还量，`GenDrop.TryDropSpawn` 掉在旧建筑旁（沿用 `CostListAdjusted(old.Stuff)` 数量）。
+2. `old.SetStuffDirect(newStuff)`；清理所有 `StatWorker` 的 `temporaryStatCache` / `immutableStatCache`（反射 `StatWorker` 私有字典，否则 `MaxHitPoints` 等仍用旧材料缓存）；`old.HitPoints = old.MaxHitPoints`；`old.Notify_ColorChanged()`。
+3. `CompQuality` 存在且有工人时按施工重掷品质并发制作通知（同原版完工）。
+4. `frame.resourceContainer.ClearAndDestroyContents()` 消耗已送达的新材料，`frame.Destroy(DestroyMode.Vanish)` 移除框架；记 `ThingsConstructed` / `ThingsDeconstructed` 记录，播放完工音效。
+5. 旧建筑是同一个 `Building` 实例：蓝图/工作台清单、储存设置、派系、房间封闭（墙不破、冰库不断冷）全部保留。
+
+**边界**：
+- 建筑 def 不变，所以 `def` 派生的组件/运行状态不受影响；完成时 `old` 若已被毁（被拆/烧毁）则 `FindReplaceTarget` 返回 null，回退原版 `CompleteConstruction` 正常生成新建筑。
+- 施工工作量/材料成本沿用原版 Frame（只算新建筑本身的 WorkToBuild 与新材料，不额外收旧建筑拆除工时；旧材料按 75% 返还）。
+- 原版不同 def 共享 replaceTags 的替换流程不受影响（`IsSameDefStuffReplacement` 只匹配同 def 不同材料）。
+- 只支持通过普通建造菜单把同 def 不同材料蓝图盖在已有建筑上，没有额外加「Replace」设计器按钮。
+
 ## 新增功能的标准流程
 
 1. **反编译定位**：在 `/tmp/rwsrc17` 里 grep 关键词找到原版类，读懂门禁/缓存/调用链。
-2. **写 patch**：优先 postfix 改 `__result` / 参数；改 `ref` 参数（如 `PawnDrawParms`）用 `ref` 签名。私有成员一律 `AccessTools`。新功能放 `Source/Features/<功能名>Patches.cs`，在 `Source/Bootstrap.cs` 注册。
+2. **写 patch**：优先 postfix 改 `__result` / 参数；改 `ref` 参数（如 `PawnDrawParms`）用 `ref` 签名。私有成员一律 `AccessTools`。新功能放 `Source/Features/<功能名>Patches.cs`，在 `Source/Bootstrap.cs` 用 `SafePatch(...)` 注册 —— 目标方法/类型不存在（mod 没装或版本变了）时只打 warning 跳过该单个补丁，不会在静态构造里抛异常拖垮整个 mod。
 3. **编译**：`cd Source && dotnet build -c Release`（csproj 已改为直接引用 1.7 游戏目录的 `Assembly-CSharp.dll`、`UnityStubs.dll`、Harmony 1.7 和游戏根目录 .NET 10 运行时程序集）。
 4. **部署**：`cp -r ../About ../Assemblies "C:/Program Files (x86)/Steam/steamapps/common/RimWorld/Mods/IliyianCustomMod/"`
 5. **验证**：游戏内看日志 `[IliyianCustomMod] loaded: ...`；Harmony 冲突会在这里报红。
