@@ -252,10 +252,19 @@ public bool CanCommandTo(LocalTargetInfo target)
 | 目标 | 类型 | 作用 |
 |---|---|---|
 | `GenConstruct.CanReplace(BuildableDef, BuildableDef, ThingDef, ThingDef)` | postfix | 原版返回 false 时，若 `BuiltDefOf(placing) == BuiltDefOf(existing)` 且 `MadeFromStuff` 且材料不同 → 返回 true（允许同建筑换材料蓝图盖上去，不需要 replaceTags） |
-| `GenSpawn.SpawningWipes(BuildableDef, BuildableDef)` | postfix | `newEntDef` 是 Frame 且其目标建筑 def 等于 `oldEntDef`（非蓝图/框架）时返回 false：蓝图转 Frame 时（`Blueprint.TryReplaceWithSolidThing` 里显式 `WipeExistingThings` + `GenSpawn.Spawn`）不再销毁旧建筑 |
+| `GenSpawn.SpawningWipes(BuildableDef, BuildableDef)` | postfix | ① `newEntDef` 是 Frame 且其目标建筑 def 等于 `oldEntDef`（非蓝图/框架）时返回 false：蓝图转 Frame 时（`Blueprint.TryReplaceWithSolidThing` 里显式 `WipeExistingThings` + `GenSpawn.Spawn`）不再销毁旧建筑；② 反向：`newEntDef` 是旧建筑 def、`oldEntDef` 是它的 Frame 时也返回 false（读档时 `GenSpawn.SpawnBuildingAsPossible` 以 `WipeMode.FullRefund` 生成旧建筑，否则会因 `SpawningWipes(building, frame) == true` 把旧建筑返还销毁） |
 | `GenConstruct.BlocksConstruction(Thing, Thing)` | postfix | 蓝图/Frame 与旧建筑是同 def 不同材料的一对时，旧建筑不算阻挡（`FirstBlockingThing` 影响送货、`WorkGiver_ConstructFinishFrames`、`CanConstruct`） |
 | `WorkGiver_DeconstructForBlueprint.HasJobOnThing` | prefix | 同格存在「同 def 不同材料」的己方 `Blueprint_Build` 时返回 false，阻止原版先把旧建筑拆掉 |
 | `Frame.CompleteConstruction(Pawn)` | prefix | 在 Frame 占位格里找到仍存在的旧建筑（同 def、材料不同、已生成）时：执行原地替换并跳过原版（不生成新建筑） |
+| `EdificeGrid.Register(Building)` | prefix | **Frame 也是 `Building`**，生成的 Frame def 继承了目标建筑的 `building.isEdifice`（`ThingDefGenerator_Buildings.NewFrameDef_Thing`）。`Building.SpawnSetup` 调 `map.edificeGrid.Register(frame)` 会把同格旧建筑的 edificeGrid 记录覆盖掉（edificeGrid 每格只存一个 `Building`）。当格子里存在「同 def、不同材料、存活」的旧建筑时跳过 Frame 的注册，让旧建筑全程保持为格子的 edifice |
+| `EdificeGrid.DeRegister(Building)` | prefix | `Building.DeSpawn` 对 Frame 调 `edificeGrid.DeRegister(frame)` 会无条件把 Frame 占位格清空（即使那里登记的是旧建筑）。对 Frame 改为只清 `innerArray[index] == frame` 的格子；其他建筑仍走原版 |
+
+**edificeGrid 被 Frame 覆盖的 bug（2027-01-02 修复）**：
+- 症状 1：替换自动门材料后，小人直接从关着的门穿过（不触发开关门）；随后出现 `Couldn't find any cell in region ... portal=Autodoor...`、`Could not register region ... > 2 regions on link!`、`Exception in BreadthFirstTraverse: NullReferenceException (GenConstruct.FirstBlockingThing)` 等区域图损坏/卡死报错（拆掉重建新门时更严重：新旧门同格，`RegionLink` 上挂 3 个 region）。
+- 症状 2：替换象棋桌旁椅子的材料后，象棋桌提示周围没有椅子（`Alert_JoyBuildingNoChairs` / `JoyGiver_InteractBuildingSitAdjacent` 用 `GetEdifice` 查相邻格）。
+- 根因：Frame 是 Building 且 `isEdifice = true`，生成时 `edificeGrid.Register(frame)` 覆盖旧建筑；完工 `frame.Destroy(Vanish)` 时原版 `DeRegister(frame)` 盲目把格子清成 null，旧建筑虽然还活着却不在 edificeGrid 里——`GetDoor`/`GetEdifice` 都找不到它。门格于是被当成可走的普通地板：`Pawn_PathFollower` 不调用 `Notify_PawnApproaching` → 门不开不关、直接穿过；区域重建时洪泛穿过门格，把未标脏的相邻 region 格子改归属 → `> 2 regions on link` / region 抓不到 cell / region lister 里残留已销毁的 Frame → `FirstBlockingThing` 里 `constructible.Map` 为 null 的 NRE。
+- 修复思路：Frame 与旧建筑共存期间，**旧建筑始终保持为 edificeGrid 中的建筑**（Register 跳过 + DeRegister 选择性清空），区域图自始至终不用变（门的 Portal region 保持原样），旧门也全程可用。
+- 旧存档中已被破坏的区域图：区域图不落入存档，存档+重新载入（或读档）后 `FinalizeLoading` 会按当前 spawned 建筑重建 edificeGrid 和区域；若已按旧 bug 拆掉重建导致新旧两扇门同格，载入后仍需用 dev 工具删掉多余那一扇。
 
 **原地替换步骤**（`FinishInPlaceReplace`，参考 Replace Stuff 的做法，基于 1.7 API 重写）：
 1. `GenLeaving.CanBuildingLeaveResources(old, DestroyMode.Deconstruct)` 为真时按 `resourcesFractionWhenDeconstructed`（默认 0.75）计算旧材料返还量，`GenDrop.TryDropSpawn` 掉在旧建筑旁（沿用 `CostListAdjusted(old.Stuff)` 数量）。

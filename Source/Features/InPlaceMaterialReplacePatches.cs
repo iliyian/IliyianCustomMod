@@ -36,6 +36,8 @@ namespace IliyianCustomMod
         private static readonly FieldInfo StatWorkerIntField = AccessTools.Field(typeof(StatDef), "workerInt");
         private static readonly FieldInfo TempStatCacheField = AccessTools.Field(typeof(StatWorker), "temporaryStatCache");
         private static readonly FieldInfo ImmutableStatCacheField = AccessTools.Field(typeof(StatWorker), "immutableStatCache");
+        private static readonly AccessTools.FieldRef<EdificeGrid, Map> EdificeGridMapRef =
+            AccessTools.FieldRefAccess<EdificeGrid, Map>("map");
 
         private static ThingDef TargetBuildingDef(Thing constructible)
         {
@@ -91,17 +93,28 @@ namespace IliyianCustomMod
 
         // 2) When the blueprint turns into a Frame (Blueprint.TryReplaceWithSolidThing
         // and GenSpawn.Spawn), vanilla wipes the old same-def building; keep it.
+        // Also the reverse direction: loading a save made mid-replacement spawns
+        // the old building (GenSpawn.SpawnBuildingAsPossible, WipeMode.FullRefund)
+        // while its replacement Frame already sits on the cell. Vanilla
+        // SpawningWipes(buildingDef, frameDef) is true, so the old building would
+        // be refunded/destroyed on load; keep both alive instead.
         public static void SpawningWipes_Postfix(BuildableDef newEntDef, BuildableDef oldEntDef, ref bool __result)
         {
             if (!__result || !Enabled)
                 return;
-            if (!(newEntDef is ThingDef nd) || !nd.IsFrame)
+            if (!(newEntDef is ThingDef nd) || !(oldEntDef is ThingDef od))
                 return;
-            if (!(oldEntDef is ThingDef od) || od.IsBlueprint || od.IsFrame)
+            if (nd.IsFrame)
+            {
+                if (od.IsBlueprint || od.IsFrame)
+                    return;
+                if (GenConstruct.BuiltDefOf(nd) != od)
+                    return;
+                __result = false;
                 return;
-            if (GenConstruct.BuiltDefOf(nd) != od)
-                return;
-            __result = false;
+            }
+            if (!nd.IsBlueprint && od.IsFrame && GenConstruct.BuiltDefOf(od) == nd)
+                __result = false;
         }
 
         // 3) The old building must not count as blocking the blueprint/frame
@@ -153,6 +166,62 @@ namespace IliyianCustomMod
             if (old == null)
                 return true; // old building gone: fall back to vanilla behaviour
             FinishInPlaceReplace(__instance, old, worker);
+            return false;
+        }
+
+        // 6) Frames are Buildings whose generated def copies the target's
+        // building.isEdifice (ThingDefGenerator_Buildings), so Building.SpawnSetup
+        // calls map.edificeGrid.Register(frame). The edifice grid holds only one
+        // building per cell, so spawning the frame over the kept-alive old
+        // building overwrites the old building's entries. Everything that looks
+        // up the cell's building then sees the frame (or, after frame despawn in
+        // step 7, nothing): GetDoor returns null -> pawns walk straight through a
+        // closed door without it opening; chairs vanish from chess/dining tables
+        // (GetEdifice); region rebuilds treat the doorway as normal floor and
+        // corrupt the region links. Keep the old building as the cell's edifice
+        // for the whole construction instead.
+        public static bool EdificeGridRegister_Prefix(EdificeGrid __instance, Building ed)
+        {
+            if (!Enabled || !(ed is Frame frame))
+                return true;
+            ThingDef target = frame.def.entityDefToBuild as ThingDef;
+            if (target == null || frame.Stuff == null)
+                return true;
+            Map map = EdificeGridMapRef(__instance);
+            if (map == null)
+                return true;
+            foreach (IntVec3 cell in frame.OccupiedRect())
+            {
+                List<Thing> things = map.thingGrid.ThingsListAt(cell);
+                for (int i = 0; i < things.Count; i++)
+                {
+                    if (things[i] is Building b && b != frame && b.def == target
+                        && b.Spawned && !b.Destroyed && b.Stuff != frame.Stuff)
+                        return false; // keep the old building registered (vanilla Register skipped)
+                }
+            }
+            return true;
+        }
+
+        // 7) Building.DeSpawn calls map.edificeGrid.DeRegister(frame), which
+        // blindly nulls every cell of the frame even when the old building is
+        // the registered edifice there. Only clear cells that actually point at
+        // the frame.
+        public static bool EdificeGridDeRegister_Prefix(EdificeGrid __instance, Building ed)
+        {
+            if (!Enabled || !(ed is Frame))
+                return true;
+            Map map = EdificeGridMapRef(__instance);
+            if (map == null)
+                return true;
+            Building[] array = __instance.InnerArray;
+            CellIndices cellIndices = map.cellIndices;
+            foreach (IntVec3 cell in ed.OccupiedRect())
+            {
+                int index = cellIndices.CellToIndex(cell);
+                if (array[index] == ed)
+                    array[index] = null;
+            }
             return false;
         }
 

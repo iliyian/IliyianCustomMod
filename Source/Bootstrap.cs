@@ -150,9 +150,20 @@ namespace IliyianCustomMod
                 AccessTools.Method(typeof(WorkGiver_DeconstructForBlueprint), nameof(WorkGiver_DeconstructForBlueprint.HasJobOnThing)),
                 prefix: new HarmonyMethod(typeof(InPlaceMaterialReplacePatches), nameof(InPlaceMaterialReplacePatches.HasJobOnThing_Prefix)));
 
-            SafePatch(harmony, 
+            SafePatch(harmony,
                 AccessTools.Method(typeof(Frame), nameof(Frame.CompleteConstruction)),
                 prefix: new HarmonyMethod(typeof(InPlaceMaterialReplacePatches), nameof(InPlaceMaterialReplacePatches.CompleteConstruction_Prefix)));
+
+            // Keep the kept-alive old building in map.edificeGrid while its
+            // replacement Frame overlaps it (frames are Buildings and would
+            // otherwise overwrite/clear the edifice entries on spawn/despawn).
+            SafePatch(harmony,
+                AccessTools.Method(typeof(EdificeGrid), nameof(EdificeGrid.Register)),
+                prefix: new HarmonyMethod(typeof(InPlaceMaterialReplacePatches), nameof(InPlaceMaterialReplacePatches.EdificeGridRegister_Prefix)));
+
+            SafePatch(harmony,
+                AccessTools.Method(typeof(EdificeGrid), nameof(EdificeGrid.DeRegister)),
+                prefix: new HarmonyMethod(typeof(InPlaceMaterialReplacePatches), nameof(InPlaceMaterialReplacePatches.EdificeGridDeRegister_Prefix)));
 
             // Feature 14: remember the resource readout's collapsed/expanded
             // categories in the save (vanilla stores them in TreeNode.openBits
