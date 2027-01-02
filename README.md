@@ -18,6 +18,7 @@ iliyian 的个人 RimWorld 功能合集 mod，基于 Harmony。
 12. **取消武器/盾牌握持不兼容** — NewRatkin 的盾牌（如鼠族塔盾）用握持类型（单手/双手/特殊）限制可搭配的武器，导致塔盾 + 鼠族电荷步枪等组合无法同时装备/换装时武器被丢下。本功能让 `NewRatkin.CompGripTypeFilter.TryIsWeaponAllowed` 始终返回兼容（仅在检测到 NewRatkin 时打补丁）；mod 设置页可关闭。
 13. **原地替换建筑材料 (Replace Stuff)** — 同种建筑换材料（例如木墙 → 石墙、同款床换材料）时，直接把新蓝图盖在旧建筑上即可：小人照常搬运新材料并施工，完工时**原地替换旧建筑的材料**（`SetStuffDirect`），不拆旧重建——墙体不破房间、冰库不断冷、工作台不丢清单/储存设置；旧材料按拆除比例返还（默认 75%）。旧建筑在施工期间保持存在；若旧建筑中途被毁则退回原版直接新建。mod 设置页可关闭。
 14. **记住资源栏分类展开/折叠状态** — 原版左侧分类资源栏的展开/折叠状态存在 `TreeNode.openBits` 里，重开游戏/读档后重置。本功能把每个存档里展开的分类列表存进 `GameComponent`（随存档保存），读档时恢复；mod 设置页可关闭。
+15. **管制区域一键全体设置** — 管制（日程）/机械族/动物列表的「管制区域」列每行有一排区域色块按钮；在列表最上方（表头下方）新增一行「全部」行，按钮样式与原版相同，点击/拖动即可把该区域一次性设置给列表内全部可分配单位（人员、机械族、动物）；当前所有单位一致的区域会用方框标出。mod 设置页可关闭。
 
 ## 安装
 
@@ -38,5 +39,5 @@ cd Source && dotnet build -c Release
 
 - `Source/Bootstrap.cs` — 启动时统一注册所有 Harmony 补丁
 - `Source/Settings.cs` — mod 设置页与持久化设置
-- `Source/Features/*.cs` — 每项功能一个文件，按 Feature 1~14 命名（如 `AnimalShareSleepPatches.cs`、`InPlaceMaterialReplacePatches.cs`、`ResourceReadoutCollapseStatePatches.cs`）
+- `Source/Features/*.cs` — 每项功能一个文件，按 Feature 1~15 命名（如 `AnimalShareSleepPatches.cs`、`InPlaceMaterialReplacePatches.cs`、`ResourceReadoutCollapseStatePatches.cs`）
 - `About/About.xml` — mod 元数据与描述

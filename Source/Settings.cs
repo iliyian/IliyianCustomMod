@@ -66,6 +66,9 @@ namespace IliyianCustomMod
             listing.CheckboxLabeled("记住资源栏分类展开/折叠状态 (按存档保存, 重开游戏不再重置)", ref settings.RememberResourceReadoutState);
 
             listing.Gap(8f);
+            listing.CheckboxLabeled("管制区域一键全体设置 (在管制/机械族/动物列表上方加一行全体区域按钮)", ref settings.BulkAllowedAreaRow);
+
+            listing.Gap(8f);
             listing.Label("提示: 机械师选中后可用「编辑机械带宽」gizmo 直接改带宽。");
 
             listing.End();
@@ -83,6 +86,7 @@ namespace IliyianCustomMod
         public bool CancelWeaponGripIncompatibility = true;
         public bool InPlaceMaterialReplace = true;
         public bool RememberResourceReadoutState = true;
+        public bool BulkAllowedAreaRow = true;
 
         public override void ExposeData()
         {
@@ -95,6 +99,7 @@ namespace IliyianCustomMod
             Scribe_Values.Look(ref CancelWeaponGripIncompatibility, "cancelWeaponGripIncompatibility", true);
             Scribe_Values.Look(ref InPlaceMaterialReplace, "inPlaceMaterialReplace", true);
             Scribe_Values.Look(ref RememberResourceReadoutState, "rememberResourceReadoutState", true);
+            Scribe_Values.Look(ref BulkAllowedAreaRow, "bulkAllowedAreaRow", true);
         }
     }
 }

@@ -176,12 +176,23 @@ namespace IliyianCustomMod
                 AccessTools.Method(typeof(ThingCategoryNodeDatabase), nameof(ThingCategoryNodeDatabase.FinalizeInit)),
                 postfix: new HarmonyMethod(typeof(ResourceReadoutCollapseStatePatches), nameof(ResourceReadoutCollapseStatePatches.FinalizeInit_Postfix)));
 
+            // Feature 15: one-click bulk allowed-area row above pawn tables
+            // with an allowed-area column (Restrict / Mechs / Animals tabs).
+            SafePatch(harmony,
+                AccessTools.Method(typeof(PawnTable), "CalculateHeaderHeight"),
+                postfix: new HarmonyMethod(typeof(BulkAllowedAreaPatches), nameof(BulkAllowedAreaPatches.CalculateHeaderHeight_Postfix)));
+
+            SafePatch(harmony,
+                AccessTools.Method(typeof(PawnTable), nameof(PawnTable.PawnTableOnGUI)),
+                transpiler: new HarmonyMethod(typeof(BulkAllowedAreaPatches), nameof(BulkAllowedAreaPatches.PawnTableOnGUI_Transpiler)));
+
             Log.Message("[IliyianCustomMod] loaded: drill overlay, turrets vs predators, headgear modes, editable bandwidth, unlimited mech control range" +
                 ", mortar idle cooldown" +
                 ", pen door close fix" +
                 ", animal shared sleep spots" +
                 ", in-place material replace" +
                 ", resource readout state persisted" +
+                ", bulk allowed-area row" +
                 (newRatkinGripMethod != null ? ", weapon grip incompatibility removed" : "") +
                 (AccessTools.TypeByName("FacialAnimation.IFacialAnimationController") != null ? ", FacialAnimation snapshot fix" : "") +
                 (oaQuestPart != null ? ", OA sale-request quest fix" : "") +

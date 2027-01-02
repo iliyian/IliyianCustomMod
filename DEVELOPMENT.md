@@ -295,6 +295,25 @@ public bool CanCommandTo(LocalTargetInfo target)
 - `ResourceReadoutStateComponent` 存 `List<string> expandedCategories`（展开的分类 defName），`Scribe_Collections.Look(..., LookMode.Value)` 随存档保存；`ExposeData` PostLoadInit、`FinalizeInit`、`LoadedGame` 都调用 `ApplyState`（对所有分类 `SetOpen(32, expanded.Contains(defName))`，用 `DefDatabase<ThingCategoryDef>.AllDefs`）。
 - 旧存档没有该组件时，`Game.FillComponents` 会自动创建空组件 → 全部折叠，保持原版默认；存档里已不存在的分类 defName 在 Apply 时自然被忽略；新开档同样从空列表开始。是**按存档**保存的状态（不同存档各自独立）。
 
+### 15. 管制区域列表顶部「全体」一键设置行
+
+**原版机制**（`PawnTable` / `PawnColumnWorker_AllowedArea` / `AreaAllowedGUI`）：
+- 管制 tab（`MainTabWindow_Schedule`，`PawnTableDefOf.Restrict`）、机械族 tab（`MainTabWindow_Mechs`，`PawnTableDefOf.Mechs`，列 `AllowedAreaMech`）、动物 tab（`MainTabWindow_Animals`，`PawnTableDefOf.Animals`，列 `AllowedAreaWide`）共用 `PawnColumnWorker_AllowedArea`（后两者的列 def 继承 `AllowedArea` 的 workerClass）。每个 pawn 行由 `AreaAllowedGUI.DoAllowedAreaSelectors(rect, pawn)` 画一排色块按钮（`null` = 无限制灰块 + 每个 `AssignableAsAllowed()` 的 `Area` 色块），点击/拖动写 `pawn.playerSettings.AreaRestrictionInPawnCurrentMap`。
+- 原版只有 shift+点击列头把全表设为 Home / Unrestricted（`PawnColumnWorker_AllowedArea.HeaderClicked`），不能一键设为任意区域。
+- 表格布局：`PawnTable.RecacheIfDirty` 缓存 `cachedHeaderHeight = CalculateHeaderHeight()`（各列 `GetMinHeaderHeight` 最大值）；`PawnTableOnGUI(Vector2 position)` 用该高度画各列 header（`new Rect(..., (int)cachedHeaderHeight)`），再从 `position.y + cachedHeaderHeight` 开始 `Widgets.BeginScrollView`。
+
+**实现**（`BulkAllowedAreaPatches`，设置项 `BulkAllowedAreaRow` 默认开）：
+| 目标 | 类型 | 作用 |
+|---|---|---|
+| `PawnTable.CalculateHeaderHeight()` | postfix | 表格含 `PawnColumnWorker_AllowedArea` 列时 `__result += 30`，在表头下方预留「全体」行高度；`CalculateTotalRequiredHeight` / `cachedSize` / scroll viewport 都基于它，自动跟着调整 |
+| `PawnTable.PawnTableOnGUI(Vector2)` | transpiler | ① 把各列 header 的 `Rect` 高度参数 `ldarg.0; ldfld cachedHeaderHeight; conv.i4` 替换为 `ColumnHeaderHeight(table, cachedHeaderHeight)`（有区域列时减 30），保证所有 `DoHeader` 重写（`PawnColumnWorker_AllowedArea.DoHeader` 的 ManageAreas 按钮用 `rect.height - 65` 定位）绘制位置与不变量一致；② 在 `Widgets.BeginScrollView` 参数压栈前（viewRect 的 `Rect..ctor` 之后，此时栈为空）插入 `DrawBulkRow(table, position)` |
+| `BulkAllowedAreaPatches.DrawBulkRow` | 新方法 | 在预留的 30px 带里画整行：第一列显示「全部」，区域列按与 `AreaAllowedGUI` 完全相同的布局画色块按钮（灰=无限制 + 每个可分配区域），悬停高亮、所有可编辑 pawn 当前区域一致时画 `Widgets.DrawBox(rect, 2)`；点击/拖动把列表中所有可编辑 pawn 的 `AreaRestrictionInPawnCurrentMap` 设为该区域并播放原版拖动音效 |
+
+- 可编辑判定与 `PawnColumnWorker_AllowedArea.DoCell` 一致：`Faction == OfPlayer`、mutant 尊重管制区域（`mutant.Def.respectsAllowedArea`）、机械族须有 overseer、`playerSettings.SupportsAllowedAreas`。
+- 按 worker 类型判断（`is PawnColumnWorker_AllowedArea`，覆盖 `AllowedAreaWide` / `AllowedAreaMech`），所以人员（Restrict）、机械族（Mechs）、动物（Animals）三个表以及其他 mod 加了区域列的 PawnTable 自动生效；没有区域列的表（Work/Assign 等）`CalculateHeaderHeight` 不加高、`ColumnHeaderHeight` 不减、`DrawBulkRow` 直接返回，行为与原版一致。
+- IL 锚点基于 1.7.5041 实际 IL 校验：header 高度模式仅命中 header 循环里那一次（outRect 是 `add`、viewRect 是 `sub`，不匹配）；`BeginScrollView` 往回最近的 `Rect..ctor` 就是 viewRect 构造。找不到锚点时 `Log.Warning` 并跳过该处修改（不会抛异常）。
+- 拖动状态用独立 static `dragging`，不与 `AreaAllowedGUI` 的私有 `dragging` 混用；鼠标按下即生效（与原版一致）。
+
 ## 新增功能的标准流程
 
 1. **反编译定位**：在 `/tmp/rwsrc17` 里 grep 关键词找到原版类，读懂门禁/缓存/调用链。
